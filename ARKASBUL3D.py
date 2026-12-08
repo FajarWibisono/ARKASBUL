@@ -9,7 +9,7 @@ import json
 GROQ_API_KEY = st.secrets["GROQ_API_KEY"]  # API Key Groq dari secrets
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 # Menggunakan model yang tersedia di Groq
-MODEL_NAME = "llama-3.3-70b-versatile" 
+MODEL_NAME = "openai/gpt-oss-20b"
 
 # Format angka Rupiah dengan pemisah ribuan titik (contoh: 1.000.000)
 def format_rupiah(n):
