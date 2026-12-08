@@ -10,6 +10,36 @@ GROQ_API_KEY = st.secrets["GROQ_API_KEY"]  # API Key Groq dari secrets
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 # Menggunakan model yang tersedia di Groq
 MODEL_NAME = "llama-3.3-70b-versatile" 
+
+# Format angka Rupiah dengan pemisah ribuan titik (contoh: 1.000.000)
+def format_rupiah(n):
+    return f"{int(n):,}".replace(",", ".")
+
+
+def parse_rupiah(s, default=0):
+    """Ubah teks input (mis. '5.000.000' / '5000000') menjadi int non-negatif."""
+    if s is None:
+        return default
+    t = str(s).strip().upper().replace("RP", "").replace(" ", "")
+    t = t.replace(".", "").replace(",", "")
+    if t in ("", "-", "+"):
+        return default
+    try:
+        return max(0, int(round(float(t))))
+    except ValueError:
+        return default
+
+
+def rupiah_input(label, key, default, label_visibility="visible"):
+    """Input Rupiah berbasis teks dengan pemisah ribuan titik; mengembalikan int."""
+    raw = st.session_state.get(key)
+    if raw is None:
+        st.session_state[key] = format_rupiah(default)
+    else:
+        st.session_state[key] = format_rupiah(parse_rupiah(raw, default))
+    st.text_input(label, key=key, label_visibility=label_visibility)
+    return parse_rupiah(st.session_state[key], default)
+
 # Fungsi untuk mendapatkan respons dari model Groq
 def get_groq_response(prompt, max_tokens=4096):
     headers = {
@@ -126,35 +156,13 @@ def main():
         alokasi dana berdasarkan persentase yang disarankan.
         """)
 
-    # Input gaji dan insentif (tanpa tombol + dan -)
+    # Input gaji dan insentif (dengan pemisah ribuan titik)
     col1, col2 = st.columns(2)
     with col1:
-        gaji = st.number_input(
-            "Besar Gaji per Bulan (Rp)",
-            min_value=0,
-            value=st.session_state.gaji,
-            step=100000,
-            format="%d",
-            key="gaji_input"
-        )
+        gaji = rupiah_input("Besar Gaji per Bulan (Rp)", "gaji_input", st.session_state.gaji)
         st.session_state.gaji = gaji
-        # Tambahkan CSS untuk menyembunyikan tombol + dan -
-        st.markdown("""
-        <style>
-        [data-testid="stNumberInput"] button {
-            display: none;
-        }
-        </style>
-        """, unsafe_allow_html=True)
     with col2:
-        insentif = st.number_input(
-            "Insentif/Lembur Rata-rata (Rp)",
-            min_value=0,
-            value=st.session_state.insentif,
-            step=100000,
-            format="%d",
-            key="insentif_input"
-        )
+        insentif = rupiah_input("Insentif/Lembur Rata-rata (Rp)", "insentif_input", st.session_state.insentif)
         st.session_state.insentif = insentif
 
     # Definisi contoh untuk setiap kategori
@@ -210,15 +218,13 @@ def main():
 
         # Input pengeluaran dalam Rupiah
         default_value = st.session_state.user_inputs_rp[i] if i < len(st.session_state.user_inputs_rp) else int(gaji * ((rentang_min[i] + rentang_max[i]) / 2) / 100)
-        pengeluaran_rp = cols[3].number_input(
-            f"Pengeluaran untuk {kat} (Rp)",
-            min_value=0,
-            value=default_value,
-            step=10000,
-            format="%d",
-            key=f"input_rp_{i}",
-            label_visibility="collapsed"
-        )
+        with cols[3]:
+            pengeluaran_rp = rupiah_input(
+                f"Pengeluaran untuk {kat} (Rp)",
+                f"input_rp_{i}",
+                default_value,
+                label_visibility="collapsed"
+            )
         user_inputs_rp.append(pengeluaran_rp)
 
     # Tombol analisa
@@ -232,7 +238,7 @@ def main():
         else:
             persen_insentif = 0
 
-        st.write(f"Insentif/lembur sebesar Rp {insentif:,.0f} adalah {persen_insentif:.2f}% dari gaji bulanan.")
+        st.write(f"Insentif/lembur sebesar Rp {format_rupiah(insentif)} adalah {persen_insentif:.2f}% dari gaji bulanan.")
 
         # Hitung persentase dari gaji untuk setiap input
         persentase_dari_gaji = []
@@ -253,7 +259,7 @@ def main():
         ringkasan_df = pd.DataFrame({
             "No": range(1, len(kategori) + 1),
             "Item": kategori,
-            "Besar Pengeluaran (Rp)": [f"Rp {int(val):,}" for val in user_inputs_rp],
+            "Besar Pengeluaran (Rp)": [f"Rp {format_rupiah(val)}" for val in user_inputs_rp],
             "Rujukan (%)": rentang,
             "Hasil Simulasi (%)": [f"{val:.2f}%" for val in persentase_dari_gaji]
         })
@@ -266,15 +272,15 @@ def main():
 
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.metric("Total Gaji", f"Rp {int(gaji):,}")
+            st.metric("Total Gaji", f"Rp {format_rupiah(gaji)}")
         with col2:
             # Modifikasi 1: Ubah warna panah berdasarkan apakah pengeluaran melebihi gaji
             delta_pengeluaran = total_pengeluaran - gaji
             delta_color = "inverse" if delta_pengeluaran > 0 else "normal"
             st.metric(
                 "Total Pengeluaran",
-                f"Rp {int(total_pengeluaran):,}",
-                f"Rp {int(delta_pengeluaran):,}",
+                f"Rp {format_rupiah(total_pengeluaran)}",
+                f"Rp {format_rupiah(delta_pengeluaran)}",
                 delta_color=delta_color
             )
         with col3:
@@ -290,7 +296,7 @@ def main():
 
         # Peringatan jika total pengeluaran melebihi gaji
         if total_pengeluaran > gaji:
-            st.warning(f"Total pengeluaran (Rp {int(total_pengeluaran):,}) melebihi gaji bulanan (Rp {int(gaji):,}). Pertimbangkan untuk mengurangi beberapa pengeluaran.")
+            st.warning(f"Total pengeluaran (Rp {format_rupiah(total_pengeluaran)}) melebihi gaji bulanan (Rp {format_rupiah(gaji)}). Pertimbangkan untuk mengurangi beberapa pengeluaran.")
 
         # Analisis dan saran
         st.subheader("Analisis Keuangan")
@@ -366,7 +372,7 @@ def main():
         else:
             persen_insentif = 0
 
-        st.write(f"Insentif/lembur sebesar Rp {insentif:,.0f} adalah {persen_insentif:.2f}% dari gaji bulanan.")
+        st.write(f"Insentif/lembur sebesar Rp {format_rupiah(insentif)} adalah {persen_insentif:.2f}% dari gaji bulanan.")
 
         # Tampilkan ringkasan alokasi
         st.subheader("Ringkasan Alokasi Dana")
@@ -375,7 +381,7 @@ def main():
         ringkasan_df = pd.DataFrame({
             "No": range(1, len(kategori) + 1),
             "Item": kategori,
-            "Besar Pengeluaran (Rp)": [f"Rp {int(val):,}" for val in st.session_state.user_inputs_rp],
+            "Besar Pengeluaran (Rp)": [f"Rp {format_rupiah(val)}" for val in st.session_state.user_inputs_rp],
             "Rujukan (%)": rentang,
             "Hasil Simulasi (%)": [f"{val:.2f}%" for val in st.session_state.persentase_dari_gaji]
         })
@@ -388,15 +394,15 @@ def main():
 
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.metric("Total Gaji", f"Rp {int(gaji):,}")
+            st.metric("Total Gaji", f"Rp {format_rupiah(gaji)}")
         with col2:
             # Modifikasi 1: Ubah warna panah berdasarkan apakah pengeluaran melebihi gaji
             delta_pengeluaran = total_pengeluaran - gaji
             delta_color = "inverse" if delta_pengeluaran > 0 else "normal"
             st.metric(
                 "Total Pengeluaran",
-                f"Rp {int(total_pengeluaran):,}",
-                f"Rp {int(delta_pengeluaran):,}",
+                f"Rp {format_rupiah(total_pengeluaran)}",
+                f"Rp {format_rupiah(delta_pengeluaran)}",
                 delta_color=delta_color
             )
         with col3:
@@ -412,7 +418,7 @@ def main():
 
         # Peringatan jika total pengeluaran melebihi gaji
         if total_pengeluaran > gaji:
-            st.warning(f"Total pengeluaran (Rp {int(total_pengeluaran):,}) melebihi gaji bulanan (Rp {int(gaji):,}). Pertimbangkan untuk mengurangi beberapa pengeluaran.")
+            st.warning(f"Total pengeluaran (Rp {format_rupiah(total_pengeluaran)}) melebihi gaji bulanan (Rp {format_rupiah(gaji)}). Pertimbangkan untuk mengurangi beberapa pengeluaran.")
 
         # Analisis dan saran
         st.subheader("Analisis Keuangan")
@@ -447,16 +453,16 @@ def main():
 def generate_simple_analysis(gaji, insentif, persen_insentif, items_melebihi, items_dibawah, total_pengeluaran):
     """Fungsi untuk menghasilkan analisis sederhana jika API tidak tersedia"""
     analisis = f"""
-    Berdasarkan gaji bulanan Anda sebesar Rp {gaji:,.0f} dan insentif/lembur sebesar Rp {insentif:,.0f}, berikut adalah analisis keuangan Anda:
+    Berdasarkan gaji bulanan Anda sebesar Rp {format_rupiah(gaji)} dan insentif/lembur sebesar Rp {format_rupiah(insentif)}, berikut adalah analisis keuangan Anda:
 
-    1. Total pendapatan: Rp {(gaji + insentif):,.0f}
-    2. Total pengeluaran: Rp {int(total_pengeluaran):,.0f}
+    1. Total pendapatan: Rp {format_rupiah(gaji + insentif)}
+    2. Total pengeluaran: Rp {format_rupiah(total_pengeluaran)}
     """
 
     if total_pengeluaran > gaji:
-        analisis += f"\nTotal pengeluaran Anda melebihi gaji bulanan sebesar Rp {int(total_pengeluaran - gaji):,.0f}. Sebaiknya kurangi beberapa pengeluaran atau gunakan insentif/lembur untuk menutupi kekurangan.\n"
+        analisis += f"\nTotal pengeluaran Anda melebihi gaji bulanan sebesar Rp {format_rupiah(total_pengeluaran - gaji)}. Sebaiknya kurangi beberapa pengeluaran atau gunakan insentif/lembur untuk menutupi kekurangan.\n"
     else:
-        analisis += f"\nAnda memiliki sisa gaji sebesar Rp {int(gaji - total_pengeluaran):,.0f} yang dapat dialokasikan untuk tabungan tambahan atau kebutuhan lain.\n"
+        analisis += f"\nAnda memiliki sisa gaji sebesar Rp {format_rupiah(gaji - total_pengeluaran)} yang dapat dialokasikan untuk tabungan tambahan atau kebutuhan lain.\n"
 
     if items_melebihi:
         analisis += "\nItem yang melebihi rentang rujukan:\n"
